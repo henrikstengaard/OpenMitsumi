@@ -1,7 +1,6 @@
 # OpenMitsumi
 
-Open-source replacement electronics and firmware for Commodore Amiga Mitsumi
-keyboards.
+The OpenMitsumi project goal is to create a completely open-source replacement controller PCB for Commodore Amiga Mitsumi keyboards while preserving full compatibility with the original membrane and mechanical construction.
 
 > Project status: early mechanical measurement and verification.
 
@@ -17,10 +16,14 @@ keyboards.
 ## Current milestone
 
 The current deliverable is the
-[Mechanical Master Rev.0.1](docs/mechanical-master/Rev0.1/README.md).
+[Mechanical Master Rev.0.1](docs/mechanical-master/README.md).
 
 Rev.0.1 includes 31 measured holes, three connector reference points, ten
 measured key centres and a printable 1:1 verification PDF.
+
+## Mechanical Master
+
+The main focus is to creating a Mechanical Master, which serves as the mechanical reference for the project by comparing it against an original Commodore Mitsumi membrane MITSUMI A-500(E)56 A619B.
 
 ## Repository layout
 
