@@ -2,6 +2,12 @@
 
 The mechanical master is still being refined.
 
-`open-mitsumi/` contains a separate image-derived
-reference reconstruction. It is not yet a fabrication-approved OpenMitsumi
-design; see its README for source, regeneration, and verification details.
+## `open-mitsumi/`
+
+A two layer KiCad board that clones the cleaned Amiga 500 keyboard membrane
+artwork in `docs/a500-keyboard-membrane/`. It is generated, not hand drawn -
+see [`open-mitsumi/README.md`](open-mitsumi/README.md) for how to regenerate
+and verify it.
+
+It is a reference reconstruction derived from images, not a
+fabrication-approved OpenMitsumi design.

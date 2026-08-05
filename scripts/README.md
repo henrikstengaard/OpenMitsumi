@@ -64,3 +64,34 @@ Brug et andet arknavn:
 
 python generate_mechanical_master_pdf.py Mechanical_Master.xlsx \
   --sheet Punktliste
+
+## Membrane til KiCad
+
+Tre scripts oversætter de rensede membran-PNG'er i
+`docs/a500-keyboard-membrane/` til KiCad-projektet i
+`hardware/kicad/open-mitsumi/`:
+
+`membrane_vectorizer.py`
+: Bibliotek. Klassificerer pixels i kobber, kontaktflader, huller og
+  boardkant, udtynder kobberet til centerlinjer (Guo-Hall), retter dem op til
+  0/45/90 grader og udleder netlisten direkte fra rasteret.
+
+`generate_open_mitsumi_pcb.py`
+: Skriver `open-mitsumi.kicad_pcb`, `.kicad_pro` og `.kicad_sch`.
+  `--report` viser kun de udmålte værdier uden at skrive filer.
+
+`verify_open_mitsumi_pcb.py`
+: Læser boardet ind igen og kontrollerer mål, ensartede spor- og padstørrelser,
+  clearance og at kobberets faktiske forbindelser matcher den erklærede
+  netliste. `--preview` gentegner `open-mitsumi-preview.png`.
+
+Kræver `numpy`, `opencv-python` og `pillow`:
+
+    pip install numpy opencv-python pillow
+
+Brug:
+
+    python scripts/generate_open_mitsumi_pcb.py
+    python scripts/verify_open_mitsumi_pcb.py --preview
+
+Se `hardware/kicad/open-mitsumi/README.md` for detaljer.

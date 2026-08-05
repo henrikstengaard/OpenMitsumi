@@ -25,17 +25,27 @@ measured key centres and a printable 1:1 verification PDF.
 
 The main focus is to creating a Mechanical Master, which serves as the mechanical reference for the project by comparing it against an original Commodore Mitsumi membrane MITSUMI A-500(E)56 A619B.
 
+## Membrane reconstruction
+
+[`hardware/kicad/open-mitsumi/`](hardware/kicad/open-mitsumi/README.md) is a
+two layer, 441.0 x 134.9 mm, 0.6 mm FR-4 KiCad clone of the A500 keyboard
+membrane, generated from the cleaned artwork in `docs/a500-keyboard-membrane/`.
+It is a reference reconstruction, not a fabrication-approved design.
+
 ## Repository layout
 
 ```text
 assets/
 docs/
+  a500-keyboard-membrane/
   mechanical-master/
 hardware/
   kicad/
+    open-mitsumi/
   gerber/
 firmware/
   esp-idf/
+scripts/
 ```
 
 ## Production warning

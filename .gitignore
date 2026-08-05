@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+
+# KiCad local / generated state
+*.kicad_prl
+*-backups/
+fp-info-cache
+*.lck
+*.bak
+*~
