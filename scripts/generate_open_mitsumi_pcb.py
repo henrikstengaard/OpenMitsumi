@@ -227,6 +227,16 @@ def straighten_known_artwork_defects(tracks: dict[str, list[mv.Polyline]],
     diagonal_dx = abs(x_via.cy - ay) * mv.SY / mv.SX
     x_poly.points[x_adjacent] = (x_via.cx - diagonal_dx, ay)
 
+    # The next CON20 via down has a short off-angle tail after an otherwise
+    # diagonal run. Extend that diagonal directly to the via.
+    x_lower_via = find_via((71.97, 128.27))
+    x_lower_poly, x_lower_end = incident("F.Cu", (x_lower_via.cx, x_lower_via.cy))
+    _, lower_adjacent, lower_prior = endpoint_indices(x_lower_end)
+    _, py = x_lower_poly.points[lower_prior]
+    diagonal_dx = abs(x_lower_via.cy - py) * mv.SY / mv.SX
+    x_lower_poly.points[lower_prior] = (x_lower_via.cx + diagonal_dx, py)
+    del x_lower_poly.points[lower_adjacent]
+
 
 # --------------------------------------------------------------------------
 # Silkscreen key legends
