@@ -166,6 +166,68 @@ def snap_angle(angle: float) -> float:
     return round(angle / 45.0) * 45.0 % 180.0
 
 
+def straighten_known_artwork_defects(tracks: dict[str, list[mv.Polyline]],
+                                      vias: list[mv.Hole]) -> None:
+    """Remove three local raster quantisation jogs around C, V and X."""
+    def find_via(target_mm: tuple[float, float]) -> mv.Hole:
+        matches = [v for v in vias if math.dist(mv.px_to_mm(v.cx, v.cy), target_mm) < 0.5]
+        if len(matches) != 1:
+            raise RuntimeError(f"expected one via near {target_mm}, found {len(matches)}")
+        return matches[0]
+
+    def incident(layer: str, point: tuple[float, float]) -> tuple[mv.Polyline, int]:
+        matches = []
+        for poly in tracks[layer]:
+            for end in (0, -1):
+                if math.dist(poly.points[end], point) < 0.01:
+                    matches.append((poly, end))
+        if len(matches) != 1:
+            raise RuntimeError(f"expected one {layer} track at {mv.px_to_mm(*point)}, found {len(matches)}")
+        return matches[0]
+
+    def endpoint_indices(end: int) -> tuple[int, int, int]:
+        return (0, 1, 2) if end == 0 else (-1, -2, -3)
+
+    # Keep the C via on its long vertical back trace. Pull the preceding top
+    # vertex under it and retain a true 45 degree approach from the prior turn.
+    c_via = find_via((100.77, 114.58))
+    c_poly, c_end = incident("F.Cu", (c_via.cx, c_via.cy))
+    endpoint, adjacent, prior = endpoint_indices(c_end)
+    px, py = c_poly.points[prior]
+    diagonal_dy = abs(c_via.cx - px) * mv.SX / mv.SY
+    c_poly.points[adjacent] = (c_via.cx, py - diagonal_dy)
+
+    # The two vias below V belong on one vertical. Move the lower one by the
+    # width of the raster jog, straighten B.Cu, and carry its F.Cu turn with it.
+    v_top = find_via((108.95, 110.21))
+    v_bottom = find_via((108.66, 123.19))
+    old_bottom = (v_bottom.cx, v_bottom.cy)
+    v_front, v_front_end = incident("F.Cu", old_bottom)
+    v_back, _ = incident("B.Cu", old_bottom)
+    other_back_end = min(
+        (v_back.points[0], v_back.points[-1]),
+        key=lambda p: math.dist(p, (v_top.cx, v_top.cy)),
+    )
+    if math.dist(other_back_end, (v_top.cx, v_top.cy)) >= 0.01:
+        raise RuntimeError("expected the V back trace to join the vertically adjacent vias")
+    shift_x = v_top.cx - v_bottom.cx
+    v_bottom.cx = v_top.cx
+    front_endpoint, front_adjacent, _ = endpoint_indices(v_front_end)
+    v_front.points[front_endpoint] = (v_bottom.cx, v_bottom.cy)
+    ax, ay = v_front.points[front_adjacent]
+    v_front.points[front_adjacent] = (ax + shift_x, ay)
+    v_back.points = mv.dedupe_vertices([(v_top.cx, y) for _, y in v_back.points])
+
+    # Preserve the vertical back trace at X and move only the end of the
+    # preceding horizontal run so its final top-layer segment is exactly 45.
+    x_via = find_via((71.97, 114.02))
+    x_poly, x_end = incident("F.Cu", (x_via.cx, x_via.cy))
+    _, x_adjacent, _ = endpoint_indices(x_end)
+    _, ay = x_poly.points[x_adjacent]
+    diagonal_dx = abs(x_via.cy - ay) * mv.SY / mv.SX
+    x_poly.points[x_adjacent] = (x_via.cx - diagonal_dx, ay)
+
+
 # --------------------------------------------------------------------------
 # Silkscreen key legends
 # --------------------------------------------------------------------------
@@ -309,6 +371,7 @@ def extract(root: Path, verbose: bool = True) -> Board:
         tracks[layer.name] = polys
         if verbose:
             print(f"  {layer.name}: {len(polys)} tracks, {sum(len(p.points) - 1 for p in polys)} segments")
+    straighten_known_artwork_defects(tracks, vias)
 
     # ---- contacts -------------------------------------------------------
     pairs = mv.pair_pads(contacts_px)
