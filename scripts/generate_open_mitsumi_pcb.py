@@ -22,6 +22,7 @@ Use ``--report`` to print the extracted measurements without writing files.
 from __future__ import annotations
 
 import argparse
+import collections
 import json
 import math
 import sys
@@ -60,6 +61,12 @@ FINGER_WIDTH_MM = 0.70           # measured 0.674 mm
 FINGER_LENGTH_MM = 4.10          # measured 4.092 mm
 FINGER_PITCH_MM = 1.25           # measured 1.2536 mm
 FINGER_COUNT = 31
+
+SILK_SIZE_MM = 1.20              # nominal key legend height, shrunk where it does not fit
+SILK_MIN_SIZE_MM = 0.60
+SILK_THICKNESS_RATIO = 0.15
+SILK_GLYPH_ADVANCE = 1.0         # KiCad stroke font: one glyph is about one size wide
+SILK_KEEPOUT_MM = 0.25           # gap kept between a legend and any exposed copper
 
 MOUNT_HOLE_MM = 6.60             # measured 6.575 +- 0.011 mm
 SMALL_HOLE_MM = 3.50             # measured 3.507 mm
@@ -139,6 +146,8 @@ class Contact:
     reference: str
     centre: tuple[float, float]                 # mm
     pads: list[tuple[tuple[float, float], float, int]]   # (mm position, angle, net)
+    silk_angle: float = 315.0
+    silk_size: float = SILK_SIZE_MM
 
 
 @dataclass
@@ -153,6 +162,81 @@ class Board:
 
 def snap_angle(angle: float) -> float:
     return round(angle / 45.0) * 45.0 % 180.0
+
+
+# --------------------------------------------------------------------------
+# Silkscreen key legends
+# --------------------------------------------------------------------------
+def rect_corners(centre: tuple[float, float], size: tuple[float, float],
+                 angle_deg: float) -> np.ndarray:
+    """Corners of a rectangle rotated by a KiCad angle (Y grows downwards)."""
+    a = math.radians(angle_deg)
+    ex = np.array([math.cos(a), -math.sin(a)])
+    ey = np.array([-ex[1], ex[0]])
+    half = np.array(size) / 2.0
+    c = np.array(centre)
+    return np.array([c + ex * sx * half[0] + ey * sy * half[1]
+                     for sx, sy in ((1, 1), (1, -1), (-1, -1), (-1, 1))])
+
+
+def rects_overlap(a: np.ndarray, b: np.ndarray) -> bool:
+    """Separating axis test for two convex quads."""
+    for quad in (a, b):
+        for i in range(len(quad)):
+            edge = quad[(i + 1) % len(quad)] - quad[i]
+            axis = np.array([-edge[1], edge[0]])
+            norm = float(np.hypot(*axis))
+            if norm < 1e-12:
+                continue
+            axis = axis / norm
+            pa, pb = a @ axis, b @ axis
+            if pa.max() < pb.min() or pb.max() < pa.min():
+                return False
+    return True
+
+
+def legend_box(contact: Contact, size: float) -> np.ndarray:
+    width = len(contact.name) * size * SILK_GLYPH_ADVANCE + 2 * SILK_KEEPOUT_MM
+    height = size + 2 * SILK_KEEPOUT_MM
+    return rect_corners(contact.centre, (width, height), contact.silk_angle)
+
+
+def fit_silk_legends(contacts: list[Contact],
+                     fingers: list[tuple[tuple[float, float], int]]) -> None:
+    """Shrink each key legend until it clears all exposed copper and its peers.
+
+    The two contacts of a key are offset along one diagonal, so the corridor
+    between them runs along the other one - that is where the legend goes, at
+    45 degrees left or right depending on which way round the key is built.
+    """
+    obstacles = [rect_corners(pos, (CONTACT_LONG_MM, CONTACT_SHORT_MM), angle)
+                 for c in contacts for pos, angle, _ in c.pads]
+    obstacles += [rect_corners(pos, (FINGER_WIDTH_MM, FINGER_LENGTH_MM), 0.0)
+                  for pos, _ in fingers]
+
+    steps = [SILK_SIZE_MM - 0.05 * i for i in range(int((SILK_SIZE_MM - SILK_MIN_SIZE_MM) / 0.05) + 1)]
+    for contact in contacts:
+        contact.silk_size = SILK_MIN_SIZE_MM
+        for size in steps:
+            box = legend_box(contact, size)
+            if not any(rects_overlap(box, o) for o in obstacles):
+                contact.silk_size = size
+                break
+
+    # Now resolve legend against legend, shrinking the larger one first.
+    for _ in range(6):
+        clash = False
+        for i, a in enumerate(contacts):
+            for b in contacts[i + 1:]:
+                if math.dist(a.centre, b.centre) > 40.0:
+                    continue
+                if not rects_overlap(legend_box(a, a.silk_size), legend_box(b, b.silk_size)):
+                    continue
+                clash = True
+                victim = a if a.silk_size >= b.silk_size else b
+                victim.silk_size = round(victim.silk_size - 0.05, 2)
+        if not clash:
+            break
 
 
 def extract(root: Path, verbose: bool = True) -> Board:
@@ -177,8 +261,12 @@ def extract(root: Path, verbose: bool = True) -> Board:
 
     nets = mv.build_nets(front, back, vias)
 
+    # The via land is cut out of the copper before thinning, so a track stops
+    # roughly VIA_PUNCH_PX away from the centre and has to be caught from there.
+    via_capture_px = max(VIA_DIAMETER_MM / 2 / mv.SX, mv.VIA_PUNCH_PX + 2.0)
+
     def make_index() -> mv.TerminalIndex:
-        terminals = [mv.Terminal(v.cx, v.cy, "via", radius=VIA_DIAMETER_MM / 2 / mv.SX, ident=i,
+        terminals = [mv.Terminal(v.cx, v.cy, "via", radius=via_capture_px, ident=i,
                                  net=nets.at("F", v.cx, v.cy) or nets.at("B", v.cx, v.cy))
                      for i, v in enumerate(vias)]
         for i, p in enumerate(pads):
@@ -256,8 +344,11 @@ def extract(root: Path, verbose: bool = True) -> Board:
                 snap_angle(p.angle_deg),
                 nets.at("F", p.cx, p.cy),
             ))
+        # The legend runs parallel to the contacts' long axis, i.e. along the
+        # gap between them: 45 degrees one way or the other.
+        silk_angle = 45.0 if pad_info[0][1] == 45.0 else 315.0
         contacts.append(Contact(name=name or f"KEY{switch_no}", reference=reference,
-                                centre=centre, pads=pad_info))
+                                centre=centre, pads=pad_info, silk_angle=silk_angle))
 
     # ---- connector fingers ---------------------------------------------
     centre_x = (fingers[0].cx + fingers[-1].cx) / 2 * mv.SX
@@ -269,6 +360,10 @@ def extract(root: Path, verbose: bool = True) -> Board:
 
     net_names = name_nets(nets, finger_list)
     via_list = [(v, nets.at("F", v.cx, v.cy) or nets.at("B", v.cx, v.cy)) for v in vias]
+    fit_silk_legends(contacts, finger_list)
+    if verbose:
+        sizes = collections.Counter(c.silk_size for c in contacts)
+        print("  key legends: " + ", ".join(f"{n}x {s:.2f} mm" for s, n in sorted(sizes.items(), reverse=True)))
     board = Board(vias=via_list, holes=holes, contacts=contacts, fingers=finger_list,
                   tracks=tracks, nets=net_names)
     compact_nets(board)
@@ -381,6 +476,22 @@ def property_block(name: str, value: str, at: tuple[float, float], layer: str,
     return "\n".join(lines)
 
 
+def silk_text(text: str, angle: float, key: str, size: float, thickness: float) -> str:
+    return "\n".join([
+        f'\t\t(fp_text user "{text}"',
+        f"\t\t\t(at 0 0 {fmt(angle)})",
+        '\t\t\t(layer "F.SilkS")',
+        f'\t\t\t(uuid "{stable_uuid(key)}")',
+        "\t\t\t(effects",
+        "\t\t\t\t(font",
+        f"\t\t\t\t\t(size {fmt(size)} {fmt(size)})",
+        f"\t\t\t\t\t(thickness {fmt(thickness)})",
+        "\t\t\t\t)",
+        "\t\t\t)",
+        "\t\t)",
+    ])
+
+
 def contact_footprint(contact: Contact, nets: dict[int, str]) -> str:
     cx, cy = contact.centre
     lib = "OpenMitsumi:MembraneContact_LED" if contact.reference == "D1" else "OpenMitsumi:MembraneContact_Key"
@@ -388,7 +499,7 @@ def contact_footprint(contact: Contact, nets: dict[int, str]) -> str:
            '\t\t(layer "F.Cu")',
            f'\t\t(uuid "{stable_uuid("fp:" + contact.reference)}")',
            f"\t\t(at {xy((cx, cy))})",
-           f'\t\t(descr "Amiga 500 keyboard membrane contact pair")',
+           '\t\t(descr "Amiga 500 keyboard membrane contact pair")',
            '\t\t(attr smd exclude_from_pos_files exclude_from_bom)']
     out.append(property_block("Reference", contact.reference, (0, -4.5), "F.SilkS",
                               "ref:" + contact.reference, hide=True))
@@ -396,6 +507,9 @@ def contact_footprint(contact: Contact, nets: dict[int, str]) -> str:
                               "val:" + contact.reference, hide=True))
     out.append(property_block("Footprint", lib, (0, 0), "F.Fab",
                               "fpp:" + contact.reference, hide=True))
+    # Key legend, laid along the free corridor between the two contacts.
+    out.append(silk_text(contact.name, contact.silk_angle, "silk:" + contact.reference,
+                         contact.silk_size, contact.silk_size * SILK_THICKNESS_RATIO))
     for i, ((px, py), angle, net) in enumerate(contact.pads, start=1):
         key = f"pad:{contact.reference}:{i}"
         out += [f'\t\t(pad "{i}" smd rect',

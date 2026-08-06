@@ -16,6 +16,7 @@ Every feature is generated from the two cleaned renderings in
 | Vias | 125, 0.4 mm drill / 0.8 mm pad |
 | Key contacts | 98 pairs, 3.9 x 2.6 mm, uniform, rotated 45 deg |
 | LED contacts | 1 pair (caps lock), same size |
+| Key legends | F.SilkS, at each key centre, rotated 45 deg to fit the gap between the contacts |
 | Tail connector | 31 gold fingers, 0.7 x 4.1 mm, 1.25 mm pitch |
 | Mounting holes | 31 NPTH: 28 x 6.6 mm, 1 x 3.5 mm, 2 x 8.35 x 6.4 mm oval |
 | Nets | 31, one per tail connector pin |
@@ -49,6 +50,32 @@ Key names come from
 they are matched to the extracted contact pairs by position. Two contact pairs
 have no name in the mechanical master and are left as `KEY65` and `KEY72`.
 
+## Key legends
+
+Each key and the caps lock LED carries its name in white silkscreen on
+`F.SilkS`, centred on the key.
+
+The two contacts of a key sit on one diagonal, so the free corridor runs along
+the other one - the legend is rotated 45 degrees into that corridor, clockwise
+for 98 of them and anti-clockwise for the one key (caps lock) whose contacts
+are built the other way round.
+
+Legends are 1.2 mm nominal and are shrunk in 0.05 mm steps until they clear
+all exposed contact copper by 0.25 mm and stop overlapping their neighbours.
+Only the caps lock LED needs it, at 0.9 mm.
+
+## Vias
+
+Both renderings draw a via as a land about 5 px (0.7 mm) across. Thinning a
+land like that produces a *ring* - a small closed squiggle of track around
+every via, most visible on the back side. The land is therefore cut out of the
+copper before thinning, and each incoming track is anchored to the exact via
+centre instead. The round 0.8 mm via pad covers that area anyway.
+
+The effect on the back side, which is nothing but via-to-via jumpers:
+171 segments before, 77 after, with the median jumper now 10.3 mm of straight
+track instead of a chain of sub-millimetre fragments.
+
 ## Deliberate differences from the artwork
 
 The source is a drawing, not a fabrication master, so a few things are
@@ -63,8 +90,10 @@ normalised to make the board crisp and manufacturable:
 * Mounting holes get one diameter per class (measured 6.575 +/- 0.011 mm for
   the 28 large ones).
 * Track centre lines are snapped to 0, 45 and 90 degrees where the fitted
-  direction is within 14 degrees of it; 95 % of all segments come out exactly
-  octilinear.
+  direction is within 14 degrees of it; 97 % of all segments come out exactly
+  octilinear, and the remaining 1 % of copper length deviates by under a
+  degree.
+* The via lands are removed and replaced by round KiCad vias (see above).
 * The outer corners are filleted R2.0, the step fillet R1.5, the tail base
   R1.0 and the tail tip R0.5. The artwork has sharp inside corners at the tail
   base, which no fabricator can route.
@@ -72,6 +101,7 @@ normalised to make the board crisp and manufacturable:
   has a one pixel (0.14 mm) transparent border.
 * Copper islands that reach neither a pad nor a via are dropped - they are
   render fringe along the outline and the larger holes, not real conductors.
+* The key legends are an addition; the original membrane has no silkscreen.
 
 ## Regenerating
 
@@ -92,6 +122,9 @@ among other things:
 * the stack-up adds up to 0.6 mm of FR-4 with exactly two copper layers
 * the outline is exactly 441.0 x 134.9 mm and all copper is inside it
 * one track width, one via size, one contact size, one finger pitch
+* every key carries exactly one 45 degree silkscreen legend, and no legend
+  overlaps exposed copper or another legend
+* no track fragment is buried inside a via land
 * every connector finger is on its own net and no key shorts its two contacts
 * minimum copper gap between different nets (currently 0.264 mm)
 * the *geometric* netlist: it re-derives connectivity from the copper shapes

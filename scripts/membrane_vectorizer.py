@@ -350,6 +350,12 @@ def prune_spurs(chains: list[list[tuple[int, int]]], min_len: int) -> list[list[
 # --------------------------------------------------------------------------
 OCTILINEAR = [(math.cos(math.radians(k * 45.0)), math.sin(math.radians(k * 45.0))) for k in range(8)]
 
+# Radius, in pixels, of the via land that is cut out of the copper raster
+# before thinning.  Measured: the drawn land reaches r = 5 px on both sides and
+# only the incoming tracks remain beyond that.  The closest two vias on the
+# board are 24 px apart, so this never severs a via-to-via link.
+VIA_PUNCH_PX = 5
+
 
 def rdp_indices(points: np.ndarray, epsilon: float) -> list[int]:
     """Ramer-Douglas-Peucker, returning indices of the kept vertices."""
@@ -565,9 +571,13 @@ def snap_polyline(poly: list[tuple[float, float]], index: TerminalIndex,
     """
     for end in (0, -1):
         x, y = poly[end]
-        term = index.find(x, y, margin)
-        if term is None and net:
+        if net:
+            # Restricting the search to the track's own net makes a generous
+            # capture distance safe: a track can only be pulled into copper it
+            # is already electrically part of.
             term = index.find(x, y, max(margin, net_margin), net=net)
+        else:
+            term = index.find(x, y, margin)
         if term is None:
             continue
         inner = poly[1] if end == 0 else poly[-2]
@@ -584,7 +594,7 @@ def snap_polyline(poly: list[tuple[float, float]], index: TerminalIndex,
     return poly
 
 
-def dedupe_vertices(poly: list[tuple[float, float]], tol: float = 0.02) -> list[tuple[float, float]]:
+def dedupe_vertices(poly: list[tuple[float, float]], tol: float = 0.15) -> list[tuple[float, float]]:
     """Remove duplicate and collinear vertices."""
     out = [poly[0]]
     for p in poly[1:]:
@@ -625,19 +635,24 @@ class Trace:
         return self.head if end == 0 else self.tail
 
 
-def extract_traces(layer: Layer, vias: list[Hole], via_bridge_px: int = 2,
+def extract_traces(layer: Layer, vias: list[Hole], via_punch_px: int = VIA_PUNCH_PX,
                    rdp_epsilon: float = 1.0, snap_deg: float = 14.0,
                    spur_px: int = 4) -> list[Trace]:
     """Turn the copper raster of one layer into crisp polylines (pixel space).
+
+    The via land is *cut out* of the copper before thinning.  On the back side
+    a via is drawn as an annular ring, and thinning a ring produces a ring: a
+    little closed squiggle of track around every via.  Cutting the land away
+    lets each incoming track stop cleanly just outside the via, after which
+    :func:`finish_traces` anchors it to the exact via centre - which is what
+    the round via pad in KiCad already covers.
 
     The result is not anchored to pads or vias yet; call :func:`finish_traces`
     once the via positions have been refined and the junctions welded.
     """
     mask = layer.trace.astype(np.uint8).copy()
-    # Via holes punch a gap into the copper; close them again so that a track
-    # running through a via stays a single chain.
     for v in vias:
-        cv2.circle(mask, (int(round(v.cx)), int(round(v.cy))), via_bridge_px, 1, -1)
+        cv2.circle(mask, (int(round(v.cx)), int(round(v.cy))), via_punch_px, 0, -1)
 
     traces: list[Trace] = []
     for chain in prune_spurs(skeleton_chains(skeletonize(mask)), spur_px):
@@ -648,7 +663,7 @@ def extract_traces(layer: Layer, vias: list[Hole], via_bridge_px: int = 2,
 
 
 def finish_traces(traces: list[Trace], index: TerminalIndex, snap_margin: float = 1.5,
-                  net_margin: float = 10.0) -> list[Polyline]:
+                  net_margin: float = 10.0, min_length_px: float = 0.2) -> list[Polyline]:
     """Anchor polylines to their pads / vias and drop the leftover fragments."""
     out: list[Polyline] = []
     for trace in traces:
@@ -661,8 +676,13 @@ def finish_traces(traces: list[Trace], index: TerminalIndex, snap_margin: float 
         if term is not None and all(term.contains(x, y, snap_margin) for x, y in poly.points):
             continue
         poly.points = dedupe_vertices(poly.points)
-        if len(poly.points) >= 2:
-            kept.append(poly)
+        if len(poly.points) < 2:
+            continue
+        length = sum(math.dist(poly.points[i], poly.points[i + 1])
+                     for i in range(len(poly.points) - 1))
+        if length < min_length_px:
+            continue
+        kept.append(poly)
     return kept
 
 

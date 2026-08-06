@@ -127,7 +127,22 @@ def collect(pcb):
                 "layers": [c for c in child(p, "layers")[1:]],
                 "drill": child(p, "drill"),
             })
-        footprints.append({"lib": f[1], "ref": ref, "value": value, "at": (at[0], at[1]), "pads": pads})
+        texts = []
+        for t in children(f, "fp_text"):
+            tat = numbers(child(t, "at"))
+            font = child(child(t, "effects"), "font")
+            fsize = numbers(child(font, "size"))
+            texts.append({
+                "kind": t[1],
+                "text": t[2],
+                "at": (at[0] + tat[0], at[1] + tat[1]),
+                "angle": (tat[2] if len(tat) > 2 else 0.0) % 360.0,
+                "layer": child(t, "layer")[1],
+                "size": fsize[0],
+                "thickness": numbers(child(font, "thickness"))[0],
+            })
+        footprints.append({"lib": f[1], "ref": ref, "value": value, "at": (at[0], at[1]),
+                           "pads": pads, "texts": texts})
 
     edges = []
     for e in children(pcb, "gr_line") + children(pcb, "gr_arc"):
@@ -214,6 +229,31 @@ def pad_axes(angle_deg: float) -> tuple[float, float]:
     """Unit vector of the pad's long axis in board space (Y downwards)."""
     a = math.radians(angle_deg)
     return math.cos(a), -math.sin(a)
+
+
+def rect_corners(centre, size, angle_deg):
+    ex, ey = pad_axes(angle_deg)
+    px, py = -ey, ex
+    hw, hh = size[0] / 2, size[1] / 2
+    return [(centre[0] + ex * hw * sx + px * hh * sy,
+             centre[1] + ey * hw * sx + py * hh * sy)
+            for sx, sy in ((1, 1), (1, -1), (-1, -1), (-1, 1))]
+
+
+def rects_overlap(a, b) -> bool:
+    for quad in (a, b):
+        for i in range(len(quad)):
+            ex = quad[(i + 1) % len(quad)][0] - quad[i][0]
+            ey = quad[(i + 1) % len(quad)][1] - quad[i][1]
+            norm = math.hypot(ex, ey)
+            if norm < 1e-12:
+                continue
+            ax, ay = -ey / norm, ex / norm
+            pa = [p[0] * ax + p[1] * ay for p in a]
+            pb = [p[0] * ax + p[1] * ay for p in b]
+            if max(pa) < min(pb) or max(pb) < min(pa):
+                return False
+    return True
 
 
 def point_in_pad(point, pad, margin: float = 0.0) -> bool:
@@ -309,6 +349,28 @@ def geometric_nets(segments, vias, footprints, cell: float = 4.0):
 
 
 # --------------------------------------------------------------------------
+def draw_rotated_text(img, text: str, centre, angle_deg: float, size_px: float, colour):
+    """Blend a rotated text label onto the preview (approximates KiCad's font)."""
+    import cv2
+    scale = size_px / 22.0
+    (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_DUPLEX, scale, max(1, int(size_px / 6)))
+    pad = 4
+    tile = np.zeros((th + 2 * pad, tw + 2 * pad, 3), np.uint8)
+    cv2.putText(tile, text, (pad, th + pad - 1), cv2.FONT_HERSHEY_DUPLEX, scale, colour,
+                max(1, int(size_px / 6)), cv2.LINE_AA)
+    m = cv2.getRotationMatrix2D((tile.shape[1] / 2, tile.shape[0] / 2), angle_deg, 1.0)
+    diag = int(math.hypot(*tile.shape[:2])) + 2
+    m[0, 2] += diag / 2 - tile.shape[1] / 2
+    m[1, 2] += diag / 2 - tile.shape[0] / 2
+    tile = cv2.warpAffine(tile, m, (diag, diag))
+    x0, y0 = int(centre[0] - diag / 2), int(centre[1] - diag / 2)
+    x1, y1 = x0 + diag, y0 + diag
+    if x0 < 0 or y0 < 0 or x1 > img.shape[1] or y1 > img.shape[0]:
+        return
+    region = img[y0:y1, x0:x1]
+    np.copyto(region, np.maximum(region, tile))
+
+
 def render_preview(pcb_path: Path, segments, vias, footprints, edges, scale: float = 6.0):
     try:
         import cv2
@@ -342,6 +404,12 @@ def render_preview(pcb_path: Path, segments, vias, footprints, edges, scale: flo
     for v in vias:
         cv2.circle(img, pt(v["at"]), max(1, int(v["size"] * scale / 2)), (170, 170, 190), -1, cv2.LINE_AA)
         cv2.circle(img, pt(v["at"]), max(1, int(v["drill"] * scale / 2)), (20, 20, 20), -1, cv2.LINE_AA)
+    for f in footprints:
+        for t in f["texts"]:
+            if t["layer"] != "F.SilkS":
+                continue
+            draw_rotated_text(img, t["text"], pt(t["at"]), t["angle"],
+                              t["size"] * scale, (245, 245, 245))
     for e in edges:
         if e["kind"] == "gr_line":
             cv2.line(img, pt(e["start"]), pt(e["end"]), (255, 255, 255), 2, cv2.LINE_AA)
@@ -466,6 +534,46 @@ def main() -> int:
     if pair and gap <= 0.05:
         print(f"        worst pair: {pair[0]['layer']} net {pair[0]['net']} {pair[0]['start']}->{pair[0]['end']}"
               f" vs net {pair[1]['net']} {pair[1]['start']}->{pair[1]['end']}")
+
+    print("\nsilkscreen key legends")
+    labelled = [f for f in footprints if f["ref"].startswith(("SW", "D"))]
+    legends = {f["ref"]: [t for t in f["texts"] if t["layer"] == "F.SilkS"] for f in labelled}
+    check(all(len(v) == 1 for v in legends.values()),
+          f"every key/LED carries exactly one F.SilkS legend ({len(labelled)} footprints)")
+    all_legends = [(f, f["texts"][0]) for f in labelled if f["texts"]]
+    check(all(t["text"] == f["value"] for f, t in all_legends),
+          "each legend shows the key name")
+    angles = Counter(round(t["angle"]) for _, t in all_legends)
+    check(set(angles) <= {45, 315}, f"legend rotations are 45 deg left or right {dict(angles)}")
+    check(all(math.dist(t["at"], f["at"]) < 1e-9 for f, t in all_legends),
+          "each legend sits at the centre of its key")
+    sizes = Counter(round(t["size"], 2) for _, t in all_legends)
+    print(f"  sizes: {', '.join(f'{n}x {s} mm' for s, n in sorted(sizes.items(), reverse=True))}")
+
+    boxes = []
+    for f, t in all_legends:
+        width = len(t["text"]) * t["size"] + 2 * 0.2
+        boxes.append((f["ref"], rect_corners(t["at"], (width, t["size"] + 2 * 0.2), t["angle"])))
+    exposed = [rect_corners(p["at"], p["size"], p["angle"])
+               for f in footprints for p in f["pads"] if p["type"] == "smd"]
+    hits = [ref for ref, box in boxes if any(rects_overlap(box, e) for e in exposed)]
+    check(not hits, f"no legend overlaps exposed contact copper (bad: {hits[:8]})")
+    clash = []
+    for i, (ref_a, box_a) in enumerate(boxes):
+        for ref_b, box_b in boxes[i + 1:]:
+            if abs(box_a[0][0] - box_b[0][0]) < 40 and rects_overlap(box_a, box_b):
+                clash.append(f"{ref_a}/{ref_b}")
+    check(not clash, f"no two legends overlap (bad: {clash[:8]})")
+
+    print("\nvias")
+    buried = [s for s in segments
+              if any(math.dist(s["start"], v["at"]) <= v["size"] / 2
+                     and math.dist(s["end"], v["at"]) <= v["size"] / 2 for v in vias)]
+    check(not buried, f"no track fragment is buried inside a via land ({len(buried)} found)")
+    per_layer = Counter(s["layer"] for s in segments)
+    shortest = min(math.dist(s["start"], s["end"]) for s in segments)
+    check(shortest > 0.05, f"shortest track segment is {shortest:.3f} mm")
+    print(f"  segments per layer: {dict(per_layer)}")
 
     print("\ngeometric netlist (what the copper actually implements)")
     groups = geometric_nets(segments, vias, footprints)
