@@ -27,6 +27,13 @@ import numpy as np
 
 FAILURES: list[str] = []
 
+BOARD_W_MM, BOARD_H_MM = 441.0, 134.9
+# The source renderings are 3125 x 956 px over the full outline, i.e. exactly
+# 180 dpi.  The preview is drawn on the same grid so the two can be overlaid.
+ARTWORK_PX = (3125, 956)
+PREVIEW_DPI = 180
+BOARD_RGB = (29, 78, 29)         # same bare-board green as the artwork
+
 
 def check(condition: bool, message: str) -> None:
     status = "ok  " if condition else "FAIL"
@@ -145,7 +152,11 @@ def collect(pcb):
                            "pads": pads, "texts": texts})
 
     edges = []
-    for e in children(pcb, "gr_line") + children(pcb, "gr_arc"):
+    # Keep document order: the outline is emitted as a single path, and the
+    # preview needs to be able to close it back into a polygon.
+    for e in pcb:
+        if not isinstance(e, list) or e[0] not in ("gr_line", "gr_arc"):
+            continue
         if child(e, "layer")[1] != "Edge.Cuts":
             continue
         item = {"kind": e[0], "start": tuple(numbers(child(e, "start"))[:2]),
@@ -353,11 +364,12 @@ def draw_rotated_text(img, text: str, centre, angle_deg: float, size_px: float, 
     """Blend a rotated text label onto the preview (approximates KiCad's font)."""
     import cv2
     scale = size_px / 22.0
-    (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_DUPLEX, scale, max(1, int(size_px / 6)))
+    thickness = max(1, int(round(size_px / 7)))
+    (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_DUPLEX, scale, thickness)
     pad = 4
     tile = np.zeros((th + 2 * pad, tw + 2 * pad, 3), np.uint8)
     cv2.putText(tile, text, (pad, th + pad - 1), cv2.FONT_HERSHEY_DUPLEX, scale, colour,
-                max(1, int(size_px / 6)), cv2.LINE_AA)
+                thickness, cv2.LINE_AA)
     m = cv2.getRotationMatrix2D((tile.shape[1] / 2, tile.shape[0] / 2), angle_deg, 1.0)
     diag = int(math.hypot(*tile.shape[:2])) + 2
     m[0, 2] += diag / 2 - tile.shape[1] / 2
@@ -371,63 +383,383 @@ def draw_rotated_text(img, text: str, centre, angle_deg: float, size_px: float, 
     np.copyto(region, np.maximum(region, tile))
 
 
-def render_preview(pcb_path: Path, segments, vias, footprints, edges, scale: float = 6.0):
+def outline_polygon(edges, steps: int = 24):
+    """Flatten the Edge.Cuts path (emitted in order) into a closed polygon."""
+    points = []
+    for e in edges:
+        if e["kind"] == "gr_line":
+            points.append(e["start"])
+        else:
+            a, b, c = e["start"], e["mid"], e["end"]
+            for k in range(steps):
+                t = k / steps
+                points.append(((1 - t) ** 2 * a[0] + 2 * (1 - t) * t * b[0] + t ** 2 * c[0],
+                               (1 - t) ** 2 * a[1] + 2 * (1 - t) * t * b[1] + t ** 2 * c[1]))
+        points.append(e["end"])
+    return points
+
+
+def artwork_size(root: Path) -> tuple[int, int]:
+    """Pixel size of the source renderings, so the preview can overlay them."""
+    try:
+        from PIL import Image
+        with Image.open(root / "docs" / "a500-keyboard-membrane"
+                        / "a500-keyboard-membrane-front.png") as im:
+            return im.size
+    except Exception:
+        return ARTWORK_PX
+
+
+def render_preview(pcb_path: Path, segments, vias, footprints, edges,
+                   size_px: tuple[int, int] = ARTWORK_PX, supersample: int = 3):
+    """Draw the board at exactly the size and scale of the source artwork.
+
+    Both images then cover 441.0 x 134.9 mm over the same pixel grid, so they
+    can be flicked between, subtracted, or printed on top of each other.  The
+    file is tagged 180 dpi, which is the artwork's true scale, so printing at
+    100 % gives a 1:1 check against a real membrane.
+    """
     try:
         import cv2
     except ImportError:
         print("  (opencv not available, skipping preview render)")
         return
-    w, h = int(441.0 * scale) + 40, int(134.9 * scale) + 40
-    img = np.full((h, w, 3), 12, np.uint8)
+
+    width, height = size_px
+    sx = width / BOARD_W_MM
+    sy = height / BOARD_H_MM
+    s = supersample
+    bias = (s - 1) / 2.0
+    img = np.zeros((height * s, width * s, 3), np.uint8)
 
     def pt(p):
-        return int(round(p[0] * scale)) + 20, int(round(p[1] * scale)) + 20
+        return int(round(p[0] * sx * s + bias)), int(round(p[1] * sy * s + bias))
 
-    colours = {"F.Cu": (60, 60, 200), "B.Cu": (60, 170, 60)}
-    for s in segments:
-        cv2.line(img, pt(s["start"]), pt(s["end"]), colours[s["layer"]],
-                 max(1, int(round(s["width"] * scale))), cv2.LINE_AA)
+    def px(mm):
+        return max(1, int(round(mm * sx * s)))
+
+    board = np.array([pt(p) for p in outline_polygon(edges)], np.int32)
+    cv2.fillPoly(img, [board], BOARD_RGB[::-1], cv2.LINE_AA)
+
+    # Bottom copper first, so a top layer track that crosses it hides it, the
+    # same way it does on the real board and in the front artwork.
+    colours = {"F.Cu": (70, 70, 225), "B.Cu": (90, 210, 90)}
+    for layer in ("B.Cu", "F.Cu"):
+        for seg in segments:
+            if seg["layer"] == layer:
+                cv2.line(img, pt(seg["start"]), pt(seg["end"]), colours[layer],
+                         px(seg["width"]), cv2.LINE_AA)
     for f in footprints:
         for p in f["pads"]:
             if p["type"] == "np_thru_hole":
-                cv2.ellipse(img, pt(p["at"]),
-                            (int(p["size"][0] * scale / 2), int(p["size"][1] * scale / 2)),
-                            0, 0, 360, (20, 20, 20), -1, cv2.LINE_AA)
-                cv2.ellipse(img, pt(p["at"]),
-                            (int(p["size"][0] * scale / 2), int(p["size"][1] * scale / 2)),
-                            0, 0, 360, (120, 120, 120), 1, cv2.LINE_AA)
+                cv2.ellipse(img, pt(p["at"]), (px(p["size"][0]) // 2, px(p["size"][1]) // 2),
+                            0, 0, 360, (255, 255, 255), -1, cv2.LINE_AA)
+                cv2.ellipse(img, pt(p["at"]), (px(p["size"][0]) // 2, px(p["size"][1]) // 2),
+                            0, 0, 360, (90, 90, 90), max(1, s), cv2.LINE_AA)
             else:
-                box = cv2.boxPoints(((p["at"][0] * scale + 20, p["at"][1] * scale + 20),
-                                     (p["size"][0] * scale, p["size"][1] * scale),
-                                     -p["angle"]))
-                cv2.fillPoly(img, [np.int32(box)], (60, 170, 220), cv2.LINE_AA)
+                corners = np.array([pt(c) for c in
+                                    rect_corners(p["at"], p["size"], p["angle"])], np.int32)
+                cv2.fillPoly(img, [corners], (60, 165, 215), cv2.LINE_AA)
     for v in vias:
-        cv2.circle(img, pt(v["at"]), max(1, int(v["size"] * scale / 2)), (170, 170, 190), -1, cv2.LINE_AA)
-        cv2.circle(img, pt(v["at"]), max(1, int(v["drill"] * scale / 2)), (20, 20, 20), -1, cv2.LINE_AA)
+        cv2.circle(img, pt(v["at"]), px(v["size"]) // 2, (185, 185, 200), -1, cv2.LINE_AA)
+        cv2.circle(img, pt(v["at"]), max(1, px(v["drill"]) // 2), (255, 255, 255), -1, cv2.LINE_AA)
     for f in footprints:
         for t in f["texts"]:
-            if t["layer"] != "F.SilkS":
-                continue
-            draw_rotated_text(img, t["text"], pt(t["at"]), t["angle"],
-                              t["size"] * scale, (245, 245, 245))
-    for e in edges:
-        if e["kind"] == "gr_line":
-            cv2.line(img, pt(e["start"]), pt(e["end"]), (255, 255, 255), 2, cv2.LINE_AA)
-        else:
-            prev = e["start"]
-            for k in range(1, 13):
-                t = k / 12
-                a, b, c = e["start"], e["mid"], e["end"]
-                p = ((1 - t) ** 2 * a[0] + 2 * (1 - t) * t * b[0] + t ** 2 * c[0],
-                     (1 - t) ** 2 * a[1] + 2 * (1 - t) * t * b[1] + t ** 2 * c[1])
-                cv2.line(img, pt(prev), pt(p), (255, 255, 255), 2, cv2.LINE_AA)
-                prev = p
+            if t["layer"] == "F.SilkS":
+                draw_rotated_text(img, t["text"], pt(t["at"]), t["angle"],
+                                  t["size"] * sx * s, (250, 250, 250))
+    cv2.polylines(img, [board], True, (255, 255, 255), max(1, px(0.25)), cv2.LINE_AA)
+
+    img = cv2.resize(img, (width, height), interpolation=cv2.INTER_AREA)
     out = pcb_path.with_name("open-mitsumi-preview.png")
-    cv2.imwrite(str(out), img)
-    print(f"  preview written to {out}")
+    try:
+        from PIL import Image
+        Image.fromarray(img[:, :, ::-1]).save(out, dpi=(PREVIEW_DPI, PREVIEW_DPI))
+    except ImportError:
+        cv2.imwrite(str(out), img)
+    print(f"  preview written to {out}  ({width} x {height} px, {PREVIEW_DPI} dpi, 1:1 at 100 %)")
 
 
 # --------------------------------------------------------------------------
+# --------------------------------------------------------------------------
+# 1:1 PDF preview
+# --------------------------------------------------------------------------
+PDF_MARGIN = 10.0                # mm around the board on the overview page
+PDF_HEADER = 22.0                # mm reserved above the board on the overview page
+PDF_TILE = (297.0, 210.0)        # A4 landscape
+PDF_TILE_VIEW = 240.0            # mm of board shown per tile
+PDF_TILE_OVERLAP = 39.0          # mm the tiles share, matching the mechanical master
+PDF_COLOURS = {
+    "grid": "#D8DCE0",
+    "outline": "#111111",
+    "F.Cu": "#C0392B",
+    "B.Cu": "#1E8449",
+    "pad": "#C8961E",
+    "pad_edge": "#7A5C10",
+    "via": "#4A4A4A",
+    "hole": "#111111",
+    "silk": "#4A4A4A",
+}
+
+
+def flatten_outline(edges, steps: int = 16):
+    """Edge.Cuts path as a list of mm points, arcs flattened."""
+    return outline_polygon(edges, steps)
+
+
+def render_pdf(pdf_path: Path, segments, vias, footprints, edges, source: str) -> int:
+    """Write a vector, true 1:1 PDF: one overview page plus A4 tiles.
+
+    Vector rather than an embedded bitmap, so it stays crisp at any zoom and
+    the printed geometry is the board geometry rather than a resampled image.
+    """
+    from reportlab.lib import colors
+    from reportlab.lib.colors import HexColor
+    from reportlab.lib.units import mm
+    from reportlab.pdfgen import canvas
+
+    outline = flatten_outline(edges)
+    silk = [(f, t) for f in footprints for t in f["texts"] if t["layer"] == "F.SilkS"]
+
+    def to_page(p, ox, oy, x0):
+        """Board mm (Y down) -> page mm (Y up)."""
+        return ox + p[0] - x0, oy + (BOARD_H_MM - p[1])
+
+    def draw_board(pdf, ox, oy, x0, view_w):
+        # Everything is clipped to the view, but culling first keeps each tile
+        # page carrying only the geometry it actually shows.
+        lo, hi = x0 - 2.0, x0 + view_w + 2.0
+
+        def visible(x, slack=0.0):
+            return lo - slack <= x <= hi + slack
+
+        pdf.saveState()
+        clip = pdf.beginPath()
+        clip.rect(ox * mm, oy * mm, view_w * mm, BOARD_H_MM * mm)
+        pdf.clipPath(clip, stroke=0)
+
+        # 10 mm grid, aligned to the board origin
+        pdf.setStrokeColor(HexColor(PDF_COLOURS["grid"]))
+        pdf.setLineWidth(0.08 * mm)
+        gx = math.ceil(x0 / 10.0) * 10.0
+        while gx <= x0 + view_w + 1e-6:
+            pdf.line((ox + gx - x0) * mm, oy * mm, (ox + gx - x0) * mm, (oy + BOARD_H_MM) * mm)
+            gx += 10.0
+        gy = 0.0
+        while gy <= BOARD_H_MM + 1e-6:
+            pdf.line(ox * mm, (oy + gy) * mm, (ox + view_w) * mm, (oy + gy) * mm)
+            gy += 10.0
+
+        # Copper: bottom layer first, top layer over it.
+        pdf.setLineCap(1)
+        pdf.setLineJoin(1)
+        for layer in ("B.Cu", "F.Cu"):
+            pdf.setStrokeColor(HexColor(PDF_COLOURS[layer]))
+            last_width = None
+            for seg in segments:
+                if seg["layer"] != layer:
+                    continue
+                if max(seg["start"][0], seg["end"][0]) < lo or min(seg["start"][0], seg["end"][0]) > hi:
+                    continue
+                if seg["width"] != last_width:
+                    pdf.setLineWidth(seg["width"] * mm)
+                    last_width = seg["width"]
+                a = to_page(seg["start"], ox, oy, x0)
+                b = to_page(seg["end"], ox, oy, x0)
+                pdf.line(a[0] * mm, a[1] * mm, b[0] * mm, b[1] * mm)
+        pdf.setLineCap(0)
+        pdf.setLineJoin(0)
+
+        # Contacts and connector fingers.
+        pdf.setFillColor(HexColor(PDF_COLOURS["pad"]))
+        pdf.setStrokeColor(HexColor(PDF_COLOURS["pad_edge"]))
+        pdf.setLineWidth(0.06 * mm)
+        for f in footprints:
+            for p in f["pads"]:
+                if p["type"] != "smd" or not visible(p["at"][0], 5.0):
+                    continue
+                path = pdf.beginPath()
+                for i, c in enumerate(rect_corners(p["at"], p["size"], p["angle"])):
+                    x, y = to_page(c, ox, oy, x0)
+                    (path.moveTo if i == 0 else path.lineTo)(x * mm, y * mm)
+                path.close()
+                pdf.drawPath(path, stroke=1, fill=1)
+
+        # Vias.
+        pdf.setFillColor(HexColor(PDF_COLOURS["via"]))
+        pdf.setStrokeColor(HexColor(PDF_COLOURS["via"]))
+        shown = [v for v in vias if visible(v["at"][0], 2.0)]
+        for v in shown:
+            x, y = to_page(v["at"], ox, oy, x0)
+            pdf.circle(x * mm, y * mm, v["size"] / 2 * mm, stroke=0, fill=1)
+        pdf.setFillColor(colors.white)
+        for v in shown:
+            x, y = to_page(v["at"], ox, oy, x0)
+            pdf.circle(x * mm, y * mm, v["drill"] / 2 * mm, stroke=0, fill=1)
+
+        # Non plated holes, drawn last so they read as holes.
+        pdf.setFillColor(colors.white)
+        pdf.setStrokeColor(HexColor(PDF_COLOURS["hole"]))
+        pdf.setLineWidth(0.2 * mm)
+        for f in footprints:
+            for p in f["pads"]:
+                if p["type"] != "np_thru_hole" or not visible(p["at"][0], 10.0):
+                    continue
+                x, y = to_page(p["at"], ox, oy, x0)
+                w, h = p["size"]
+                if abs(w - h) < 1e-9:
+                    pdf.circle(x * mm, y * mm, w / 2 * mm, stroke=1, fill=1)
+                else:
+                    pdf.roundRect((x - w / 2) * mm, (y - h / 2) * mm,
+                                  w * mm, h * mm, min(w, h) / 2 * mm, stroke=1, fill=1)
+
+        # Key legends, at their true size and rotation.
+        pdf.setFillColor(HexColor(PDF_COLOURS["silk"]))
+        for f, t in silk:
+            if not visible(t["at"][0], 12.0):
+                continue
+            x, y = to_page(t["at"], ox, oy, x0)
+            pdf.saveState()
+            pdf.translate(x * mm, y * mm)
+            pdf.rotate(t["angle"])
+            # KiCad sizes text by glyph height; Helvetica's cap height is 0.717 em.
+            pdf.setFont("Helvetica", t["size"] / 0.717 * mm)
+            pdf.drawCentredString(0, -t["size"] / 2 * mm, t["text"])
+            pdf.restoreState()
+
+        # Board outline on top of everything.
+        pdf.setStrokeColor(HexColor(PDF_COLOURS["outline"]))
+        pdf.setLineWidth(0.25 * mm)
+        path = pdf.beginPath()
+        for i, p in enumerate(outline):
+            x, y = to_page(p, ox, oy, x0)
+            (path.moveTo if i == 0 else path.lineTo)(x * mm, y * mm)
+        path.close()
+        pdf.drawPath(path, stroke=1, fill=0)
+        pdf.restoreState()
+
+    def header(pdf, title, page_w, page_h):
+        pdf.setFillColor(colors.black)
+        pdf.setFont("Helvetica-Bold", 11)
+        pdf.drawString(10 * mm, (page_h - 7) * mm, title)
+        pdf.setFont("Helvetica", 6.5)
+        pdf.drawRightString((page_w - 10) * mm, (page_h - 7) * mm, "Print 100% / actual size")
+
+    overview_w = BOARD_W_MM + 2 * PDF_MARGIN
+    overview_h = BOARD_H_MM + PDF_MARGIN + PDF_HEADER
+    pdf = canvas.Canvas(str(pdf_path), pagesize=(overview_w * mm, overview_h * mm), invariant=1)
+    pdf.setTitle("OpenMitsumi keyboard membrane - 1:1 control print")
+    pdf.setAuthor("scripts/verify_open_mitsumi_pcb.py")
+    pdf.setSubject(f"Generated from {source}")
+
+    header(pdf, "OpenMitsumi keyboard membrane - 1:1 overview", overview_w, overview_h)
+    draw_board(pdf, PDF_MARGIN, PDF_MARGIN, 0.0, BOARD_W_MM)
+    pdf.setFillColor(colors.black)
+    pdf.setFont("Helvetica", 6.5)
+    counts = Counter(s["layer"] for s in segments)
+    smd = sum(1 for f in footprints for p in f["pads"] if p["type"] == "smd")
+    npth = sum(1 for f in footprints for p in f["pads"] if p["type"] == "np_thru_hole")
+    pdf.drawString(PDF_MARGIN * mm, (overview_h - 13) * mm,
+                   f"{BOARD_W_MM:.1f} x {BOARD_H_MM:.1f} mm  |  2 layer FR-4 0.6 mm  |  "
+                   f"F.Cu {counts.get('F.Cu', 0)} / B.Cu {counts.get('B.Cu', 0)} segments  |  "
+                   f"{len(vias)} vias  |  {smd} pads  |  {npth} NPTH holes  |  grid 10 mm")
+    pdf.drawString(PDF_MARGIN * mm, 4.2 * mm,
+                   "Red = F.Cu, green = B.Cu, gold = exposed contact, grey = via, "
+                   "white = non plated hole, grey text = F.Silkscreen")
+    pdf.showPage()
+
+    view = min(PDF_TILE_VIEW, BOARD_W_MM)
+    step = max(view - PDF_TILE_OVERLAP, 1.0)
+    starts = [0.0]
+    while starts[-1] + view < BOARD_W_MM - 1e-6:
+        starts.append(min(starts[-1] + step, BOARD_W_MM - view))
+    page_w, page_h = PDF_TILE
+    for index, x0 in enumerate(starts, 1):
+        pdf.setPageSize((page_w * mm, page_h * mm))
+        header(pdf, f"OpenMitsumi keyboard membrane - A4 tile {index}/{len(starts)}",
+               page_w, page_h)
+        draw_board(pdf, 10.0, 32.0, x0, view)
+        pdf.setStrokeColor(colors.red)
+        pdf.setFillColor(colors.red)
+        pdf.setLineWidth(0.3 * mm)
+        pdf.rect(10 * mm, 5 * mm, 100 * mm, 20 * mm)
+        pdf.setFont("Helvetica-Bold", 7)
+        pdf.drawCentredString(60 * mm, 13 * mm, "CALIBRATION 100.0 x 20.0 mm")
+        pdf.setFillColor(colors.black)
+        pdf.setFont("Helvetica", 6.5)
+        pdf.drawString(118 * mm, 15 * mm, f"Global X: {x0:.1f} to {x0 + view:.1f} mm")
+        pdf.drawString(118 * mm, 10 * mm, f"Tile overlap: {PDF_TILE_OVERLAP:.1f} mm")
+        pdf.showPage()
+
+    pdf.save()
+    return 1 + len(starts)
+
+
+def check_preview(pcb_path: Path, root: Path, expected: tuple[int, int]) -> None:
+    """The preview only helps if it prints at the same scale as the artwork."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return
+    out = pcb_path.with_name("open-mitsumi-preview.png")
+    with Image.open(out) as im:
+        size = im.size
+        dpi = im.info.get("dpi", (0, 0))
+        preview = np.array(im.convert("RGB"))
+    check(size == expected, f"preview is {size[0]} x {size[1]} px, same as the artwork")
+    check(abs(dpi[0] - PREVIEW_DPI) < 0.5 and abs(dpi[1] - PREVIEW_DPI) < 0.5,
+          f"preview is tagged {dpi[0]:.0f} dpi, so 100 % print is 1:1")
+    implied = (expected[0] / BOARD_W_MM * 25.4, expected[1] / BOARD_H_MM * 25.4)
+    check(abs(implied[0] - PREVIEW_DPI) < 0.5 and abs(implied[1] - PREVIEW_DPI) < 0.5,
+          f"artwork grid really is {implied[0]:.2f} x {implied[1]:.2f} dpi")
+
+    art = root / "docs" / "a500-keyboard-membrane" / "a500-keyboard-membrane-front.png"
+    if not art.exists():
+        return
+    try:
+        import cv2
+    except ImportError:
+        return
+
+    def silhouette(mask):
+        contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL,
+                                       cv2.CHAIN_APPROX_SIMPLE)
+        filled = np.zeros(mask.shape, np.uint8)
+        cv2.drawContours(filled, [max(contours, key=cv2.contourArea)], -1, 1, -1)
+        return filled.astype(bool)
+
+    with Image.open(art) as im:
+        source = np.array(im.convert("RGBA"))
+    a = silhouette(source[..., 3] >= 128)
+    b = silhouette(preview.sum(axis=2) > 20)
+    iou = float((a & b).sum()) / float((a | b).sum())
+    check(iou > 0.99, f"preview outline overlays the artwork outline (IoU {iou:.4f})")
+
+
+def check_pdf(pdf_path: Path, pages: int) -> None:
+    """A control print is only worth anything if it is genuinely 1:1."""
+    data = pdf_path.read_bytes()
+    boxes = [tuple(float(v) for v in m) for m in
+             re.findall(rb"/MediaBox\s*\[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\]", data)]
+    check(bool(boxes), f"pdf declares page sizes ({len(boxes)} found)")
+    if not boxes:
+        return
+    pt = 72.0 / 25.4
+    first = boxes[0]
+    want = ((BOARD_W_MM + 2 * PDF_MARGIN) * pt, (BOARD_H_MM + PDF_MARGIN + PDF_HEADER) * pt)
+    check(abs(first[2] - want[0]) < 1.0 and abs(first[3] - want[1]) < 1.0,
+          f"overview page is {first[2] / pt:.1f} x {first[3] / pt:.1f} mm "
+          f"({BOARD_W_MM} x {BOARD_H_MM} mm board plus margins)")
+    tiles = boxes[1:]
+    check(bool(tiles) and all(abs(b[2] / pt - PDF_TILE[0]) < 1.0 and abs(b[3] / pt - PDF_TILE[1]) < 1.0
+                              for b in tiles),
+          f"{len(tiles)} A4 landscape tile page(s), 297 x 210 mm")
+    check(len(boxes) == pages, f"pdf has {len(boxes)} pages")
+    covered = PDF_TILE_VIEW + (len(tiles) - 1) * (PDF_TILE_VIEW - PDF_TILE_OVERLAP)
+    check(covered >= BOARD_W_MM,
+          f"tiles cover {covered:.1f} mm of the {BOARD_W_MM:.1f} mm width")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
@@ -592,7 +924,19 @@ def main() -> int:
 
     if args.preview:
         print("\npreview")
-        render_preview(pcb_path, segments, vias, footprints, edges)
+        size = artwork_size(args.root)
+        if size != ARTWORK_PX:
+            print(f"  note: source artwork is {size[0]} x {size[1]} px, matching it")
+        render_preview(pcb_path, segments, vias, footprints, edges, size_px=size)
+        check_preview(pcb_path, args.root, size)
+        pdf_path = pcb_path.with_name("open-mitsumi-preview.pdf")
+        try:
+            pages = render_pdf(pdf_path, segments, vias, footprints, edges, pcb_path.name)
+        except ImportError:
+            print("  (reportlab not available, skipping pdf; pip install reportlab)")
+        else:
+            print(f"  pdf written to {pdf_path}  ({pages} pages, vector, 1:1 at 100 %)")
+            check_pdf(pdf_path, pages)
 
     print()
     if FAILURES:

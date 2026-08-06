@@ -83,11 +83,13 @@ Tre scripts oversætter de rensede membran-PNG'er i
 `verify_open_mitsumi_pcb.py`
 : Læser boardet ind igen og kontrollerer mål, ensartede spor- og padstørrelser,
   clearance og at kobberets faktiske forbindelser matcher den erklærede
-  netliste. `--preview` gentegner `open-mitsumi-preview.png`.
+  netliste. `--preview` gentegner `open-mitsumi-preview.png` (samme pixelgitter
+  som membran-PNG'erne, 180 dpi) og `open-mitsumi-preview.pdf` (vektor, 1:1,
+  oversigtsside plus A4-fliser med overlap og kalibreringsfelt).
 
-Kræver `numpy`, `opencv-python` og `pillow`:
+Kræver `numpy`, `opencv-python` og `pillow`; PDF'en kræver desuden `reportlab`:
 
-    pip install numpy opencv-python pillow
+    pip install numpy opencv-python pillow reportlab
 
 Brug:
 

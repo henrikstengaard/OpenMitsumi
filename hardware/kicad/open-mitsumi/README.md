@@ -23,6 +23,38 @@ Every feature is generated from the two cleaned renderings in
 
 ![preview](open-mitsumi-preview.png)
 
+`open-mitsumi-preview.png` is drawn on exactly the same pixel grid as the
+source artwork - 3125 x 956 px covering the same 441.0 x 134.9 mm - so the two
+can be flicked between, subtracted, or printed on top of each other. The
+outline currently overlays the artwork to an IoU of 0.9965.
+
+That grid is exactly 180 dpi, and the preview is tagged as such: **print it at
+100 % and it comes out 1:1** against a real membrane. Beware that the source
+PNGs are tagged 72 dpi (a GIMP default that does not match their geometry), so
+printing *those* at 100 % gives a 2.5x oversized sheet - print them at 40 %, or
+override the resolution to 180 dpi.
+
+Top copper is red, bottom copper green, contacts and fingers gold, and bottom
+copper is drawn underneath the top layer as it appears in a real top view.
+
+## Control print
+
+`open-mitsumi-preview.pdf` is a vector, true 1:1 control print:
+
+* **page 1** - the whole board on one 461 x 167 mm sheet, for a plotter or a
+  large-format printer
+* **pages 2-3** - A4 landscape tiles, 240 mm of board each with 39 mm of
+  overlap, so a normal printer can do it in two sheets that are taped together
+
+Every page carries a 10 mm grid aligned to the board origin, and each tile
+carries a red `CALIBRATION 100.0 x 20.0 mm` box - measure it after printing to
+confirm the driver did not rescale. This is the same layout the mechanical
+master control PDFs use.
+
+Because it is vector, the printed geometry *is* the board geometry rather than
+a resampled image; it stays crisp at any zoom and the file is smaller than the
+PNG. Spot checks land within 0.0001 mm of the nominal board coordinates.
+
 ## How the artwork maps onto the board
 
 `a500-keyboard-membrane-front.png` and `-back.png` are 3125 x 956 px and cover
@@ -108,11 +140,14 @@ normalised to make the board crisp and manufacturable:
 ```
 python scripts/generate_open_mitsumi_pcb.py            # rewrite the board
 python scripts/generate_open_mitsumi_pcb.py --report   # measurements only
-python scripts/verify_open_mitsumi_pcb.py --preview    # check it, redraw the preview
+python scripts/verify_open_mitsumi_pcb.py              # check it
+python scripts/verify_open_mitsumi_pcb.py --preview    # also redraw the PNG and PDF
 ```
 
-Requires `numpy`, `opencv-python` and `pillow`. Output is deterministic: UUIDs
-are derived from a fixed namespace, so re-running produces an identical file.
+Requires `numpy`, `opencv-python` and `pillow`; the PDF additionally needs
+`reportlab` and is skipped with a note if it is missing. Output is
+deterministic: UUIDs come from a fixed namespace and the PDF is written in
+reportlab's invariant mode, so re-running produces identical files.
 
 ## What the verifier checks
 
@@ -130,6 +165,10 @@ among other things:
 * the *geometric* netlist: it re-derives connectivity from the copper shapes
   and requires that it matches the declared nets exactly - no island bridges
   two nets, and no net is split into several islands
+* the preview matches the artwork's pixel grid, is tagged 180 dpi, and its
+  outline overlays the artwork
+* the PDF page sizes: a 1:1 overview page plus A4 tiles that between them
+  cover the full board width
 
 ## Status and caveats
 
