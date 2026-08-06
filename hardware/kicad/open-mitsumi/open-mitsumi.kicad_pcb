@@ -3530,7 +3530,7 @@
 				)
 			)
 		)
-		(property "Value" "RETURN"
+		(property "Value" "RETURN_B"
 			(at 0 4.5 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -3554,7 +3554,7 @@
 				)
 			)
 		)
-		(fp_text user "RETURN"
+		(fp_text user "RETURN_B"
 			(at 0 0 315)
 			(layer "F.SilkS")
 			(uuid "079ed56c-76a3-5517-b0f5-a0a2ff66cf06")
@@ -4550,7 +4550,7 @@
 				)
 			)
 		)
-		(property "Value" "KEY65"
+		(property "Value" "RETURN_A"
 			(at 0 4.5 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -4574,7 +4574,7 @@
 				)
 			)
 		)
-		(fp_text user "KEY65"
+		(fp_text user "RETURN_A"
 			(at 0 0 315)
 			(layer "F.SilkS")
 			(uuid "df0ca70c-aec4-5361-bc93-c3706066b35e")
@@ -4958,7 +4958,7 @@
 				)
 			)
 		)
-		(property "Value" "LSHIFT"
+		(property "Value" "LSHIFT_B"
 			(at 0 4.5 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -4982,7 +4982,7 @@
 				)
 			)
 		)
-		(fp_text user "LSHIFT"
+		(fp_text user "LSHIFT_B"
 			(at 0 0 315)
 			(layer "F.SilkS")
 			(uuid "737734ad-b24e-5596-8a42-29a42045552f")
@@ -5026,7 +5026,7 @@
 				)
 			)
 		)
-		(property "Value" "KEY72"
+		(property "Value" "LSHIFT_A"
 			(at 0 4.5 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -5050,7 +5050,7 @@
 				)
 			)
 		)
-		(fp_text user "KEY72"
+		(fp_text user "LSHIFT_A"
 			(at 0 0 315)
 			(layer "F.SilkS")
 			(uuid "26df2d9f-e124-5003-b5fb-3354a221e906")

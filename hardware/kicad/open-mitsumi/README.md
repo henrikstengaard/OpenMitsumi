@@ -79,8 +79,9 @@ together.
 
 Key names come from
 `docs/mechanical-master/OpenMitsumi_Mechanical_Master_Measurements_Rev0.7.xlsx`;
-they are matched to the extracted contact pairs by position. Two contact pairs
-have no name in the mechanical master and are left as `KEY65` and `KEY72`.
+they are matched to the extracted contact pairs by position. The extra contacts
+beside Return and left Shift are labelled `RETURN_A` and `LSHIFT_A`; the main
+contacts are labelled `RETURN_B` and `LSHIFT_B`.
 
 ## Key legends
 
