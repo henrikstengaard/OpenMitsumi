@@ -530,17 +530,21 @@ class TerminalIndex:
                 for gy in range(y0, y1 + 1):
                     self.grid[(gx, gy)].append(i)
 
-    def find(self, x: float, y: float, margin: float, net: int | None = None) -> Terminal | None:
+    def find(self, x: float, y: float, margin: float, net: int | None = None,
+             kind: str | None = None) -> Terminal | None:
         """Closest terminal covering (x, y).
 
         When ``net`` is given the search is restricted to terminals on that
         net, which makes it safe to use a generous margin: a track can only
         ever be pulled into copper it is already electrically part of.
+        ``kind`` restricts the search to vias or to pads.
         """
         best: tuple[float, Terminal] | None = None
         for i in self.grid.get((int(x // self.cell), int(y // self.cell)), ()):
             t = self.terminals[i]
             if net is not None and t.net != net:
+                continue
+            if kind is not None and t.kind != kind:
                 continue
             if t.contains(x, y, margin):
                 d = math.hypot(t.x - x, t.y - y)
@@ -568,15 +572,18 @@ def snap_polyline(poly: list[tuple[float, float]], index: TerminalIndex,
     point.  For pads the end is pulled to the point of the *existing* trace
     line that is closest to the pad centre, so the visible geometry keeps its
     original direction while the end sits safely inside the pad copper.
+
+    The generous, net-gated capture distance applies to pads only.  A via is a
+    0.4 mm point whose land has just been punched out of the raster, so a real
+    track end sits a known short distance away; letting a via reach any
+    further pulls in unrelated stubs from neighbouring pads.
     """
     for end in (0, -1):
         x, y = poly[end]
-        if net:
-            # Restricting the search to the track's own net makes a generous
-            # capture distance safe: a track can only be pulled into copper it
-            # is already electrically part of.
-            term = index.find(x, y, max(margin, net_margin), net=net)
-        else:
+        term = index.find(x, y, margin, kind="via")
+        if term is None and net:
+            term = index.find(x, y, max(margin, net_margin), net=net, kind="pad")
+        if term is None:
             term = index.find(x, y, margin)
         if term is None:
             continue

@@ -275,6 +275,76 @@ def point_in_pad(point, pad, margin: float = 0.0) -> bool:
     return abs(u) <= pad["size"][0] / 2 + margin and abs(v) <= pad["size"][1] / 2 + margin
 
 
+def build_polylines(segments):
+    """Chain segments back into tracks by shared end points."""
+    adj = defaultdict(list)
+
+    def key(seg, end):
+        p = seg[end]
+        return seg["layer"], round(p[0], 4), round(p[1], 4)
+
+    for i, s in enumerate(segments):
+        adj[key(s, "start")].append(i)
+        adj[key(s, "end")].append(i)
+
+    seen: set[int] = set()
+    polys = []
+    for i, s in enumerate(segments):
+        if i in seen:
+            continue
+        seen.add(i)
+        chain = [i]
+        ends = [key(s, "start"), key(s, "end")]
+        for k, node in enumerate(ends):
+            cur = node
+            while len(adj[cur]) == 2:
+                nxt = [j for j in adj[cur] if j not in seen]
+                if not nxt:
+                    break
+                j = nxt[0]
+                seen.add(j)
+                chain.append(j)
+                t = segments[j]
+                a, b = key(t, "start"), key(t, "end")
+                cur = b if a == cur else a
+            ends[k] = cur
+        polys.append({
+            "segs": chain, "ends": ends, "net": s["net"], "layer": s["layer"],
+            "length": sum(math.dist(segments[j]["start"], segments[j]["end"]) for j in chain),
+        })
+    return polys
+
+
+def resolve_terminal(node, vias, footprints):
+    """Map a track end onto the pad or via it lands in, if any."""
+    layer, x, y = node
+    for v in vias:
+        if math.dist((x, y), v["at"]) <= v["size"] / 2 + 0.05:
+            return "via", round(v["at"][0], 3), round(v["at"][1], 3)
+    if layer == "F.Cu":
+        for f in footprints:
+            for pi, p in enumerate(f["pads"]):
+                if p["type"] == "smd" and point_in_pad((x, y), p, 0.05):
+                    return "pad", f["ref"], pi
+    return node
+
+
+def redundant_tracks(segments, vias, footprints):
+    """Tracks that duplicate a connection something else already makes."""
+    polys = build_polylines(segments)
+    pairs = defaultdict(list)
+    loops = []
+    for p in polys:
+        a = resolve_terminal(p["ends"][0], vias, footprints)
+        b = resolve_terminal(p["ends"][1], vias, footprints)
+        if a == b:
+            loops.append(p)
+        else:
+            pairs[(p["layer"], frozenset((a, b)))].append(p)
+    duplicates = [g for g in pairs.values() if len(g) > 1]
+    return polys, loops, duplicates
+
+
 class UnionFind:
     def __init__(self):
         self.parent: dict[object, object] = {}
@@ -822,6 +892,18 @@ def main() -> int:
     deltas = Counter(round(pitch[i + 1] - pitch[i], 6) for i in range(len(pitch) - 1))
     check(len(deltas) == 1 and list(deltas)[0] == 1.25, f"connector pitch {sorted(deltas)} mm")
 
+    tab = [e for e in edges
+           if e["kind"] == "gr_line" and abs(e["start"][0] - e["end"][0]) < 1e-6
+           and min(e["start"][1], e["end"][1]) >= 24.0
+           and max(e["start"][1], e["end"][1]) <= 34.5]
+    check(len(tab) == 2, f"found the two tail side edges ({len(tab)})")
+    if len(tab) == 2:
+        half = finger_pads[0]["size"][0] / 2
+        left, right = sorted(e["start"][0] for e in tab)
+        gaps = ((pitch[0] - half) - left, right - (pitch[-1] + half))
+        check(abs(gaps[0] - gaps[1]) < 0.005,
+              f"tail edge to first/last finger: {gaps[0]:.3f} / {gaps[1]:.3f} mm")
+
     print("\ndirections")
     octi = 0
     for s in segments:
@@ -907,6 +989,20 @@ def main() -> int:
     check(shortest > 0.05, f"shortest track segment is {shortest:.3f} mm")
     print(f"  segments per layer: {dict(per_layer)}")
 
+    print("\nredundant copper")
+    polys, loops, duplicates = redundant_tracks(segments, vias, footprints)
+    print(f"  {len(polys)} tracks chained from {len(segments)} segments")
+    check(not loops,
+          f"no track starts and ends on the same pad or via ({len(loops)} found)")
+    for p in loops[:5]:
+        print(f"        loop: {p['layer']} net {nets[p['net']]} {p['length']:.3f} mm at "
+              f"{tuple(round(v, 2) for v in segments[p['segs'][0]]['start'])}")
+    check(not duplicates,
+          f"no two tracks connect the same pair of terminals ({len(duplicates)} found)")
+    for group in duplicates[:5]:
+        print(f"        duplicate: {group[0]['layer']} net {nets[group[0]['net']]} x{len(group)} "
+              f"at {tuple(round(v, 2) for v in segments[group[0]['segs'][0]]['start'])}")
+
     print("\ngeometric netlist (what the copper actually implements)")
     groups = geometric_nets(segments, vias, footprints)
     shorts = {frozenset(n) for n in groups.values() if len(n) > 1}
@@ -934,6 +1030,8 @@ def main() -> int:
             pages = render_pdf(pdf_path, segments, vias, footprints, edges, pcb_path.name)
         except ImportError:
             print("  (reportlab not available, skipping pdf; pip install reportlab)")
+        except PermissionError:
+            check(False, f"could not write {pdf_path.name} - close it in your pdf viewer")
         else:
             print(f"  pdf written to {pdf_path}  ({pages} pages, vector, 1:1 at 100 %)")
             check_pdf(pdf_path, pages)

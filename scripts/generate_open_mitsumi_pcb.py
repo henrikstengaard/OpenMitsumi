@@ -351,12 +351,20 @@ def extract(root: Path, verbose: bool = True) -> Board:
                                 centre=centre, pads=pad_info, silk_angle=silk_angle))
 
     # ---- connector fingers ---------------------------------------------
-    centre_x = (fingers[0].cx + fingers[-1].cx) / 2 * mv.SX
+    # Centre the finger array on the tail rather than on its measured
+    # centroid, so the gap from the tail edge to the first finger matches the
+    # gap to the last one.  The artwork is 0.13 mm off centre, which shows up
+    # as visibly different margins at the two ends.
+    centre_x = (TAB_LEFT + TAB_RIGHT) / 2
     first_x = centre_x - FINGER_PITCH_MM * (FINGER_COUNT - 1) / 2
     finger_y = TAB_TOP + FINGER_LENGTH_MM / 2
     finger_list = []
     for i, p in enumerate(fingers):
         finger_list.append(((first_x + i * FINGER_PITCH_MM, finger_y), nets.at("F", p.cx, p.cy)))
+    if verbose:
+        edge_gap = (first_x - FINGER_WIDTH_MM / 2) - TAB_LEFT
+        print(f"  connector: {FINGER_COUNT} fingers at {FINGER_PITCH_MM} mm pitch, "
+              f"{edge_gap:.3f} mm to each tail edge")
 
     net_names = name_nets(nets, finger_list)
     via_list = [(v, nets.at("F", v.cx, v.cy) or nets.at("B", v.cx, v.cy)) for v in vias]

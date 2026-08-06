@@ -118,7 +118,9 @@ normalised to make the board crisp and manufacturable:
 * All key and LED contacts get one size (3.9 x 2.6 mm, measured
   3.859 +/- 0.049 x 2.583 +/- 0.051 mm) and snap to a 45 degree rotation.
 * Connector fingers get one size and an exact 1.25 mm pitch (measured
-  1.2536 mm).
+  1.2536 mm), and the array is centred on the tail rather than on its measured
+  centroid. The artwork sits 0.13 mm off centre, which leaves visibly
+  different margins at the two ends; centred it is 0.650 mm at both.
 * Mounting holes get one diameter per class (measured 6.575 +/- 0.011 mm for
   the 28 large ones).
 * Track centre lines are snapped to 0, 45 and 90 degrees where the fitted
@@ -156,10 +158,14 @@ among other things:
 
 * the stack-up adds up to 0.6 mm of FR-4 with exactly two copper layers
 * the outline is exactly 441.0 x 134.9 mm and all copper is inside it
-* one track width, one via size, one contact size, one finger pitch
+* one track width, one via size, one contact size, one finger pitch, and equal
+  margins from the tail edge to the first and last finger
 * every key carries exactly one 45 degree silkscreen legend, and no legend
   overlaps exposed copper or another legend
 * no track fragment is buried inside a via land
+* no track starts and ends on the same pad or via, and no two tracks connect
+  the same pair of terminals - both catch the doubled-up tracks that a forked
+  skeleton can produce where a trace meets a pad
 * every connector finger is on its own net and no key shorts its two contacts
 * minimum copper gap between different nets (currently 0.264 mm)
 * the *geometric* netlist: it re-derives connectivity from the copper shapes
