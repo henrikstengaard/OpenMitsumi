@@ -2,7 +2,7 @@
 
 The OpenMitsumi project goal is to create a completely open-source replacement controller PCB for Commodore Amiga Mitsumi keyboards while preserving full compatibility with the original membrane and mechanical construction.
 
-> Project status: early mechanical measurement and verification.
+> Project status: mechanical measurement and physical membrane-overlay verification.
 
 ## Goals
 
@@ -32,6 +32,10 @@ two layer, 441.0 x 134.9 mm, 0.6 mm FR-4 KiCad clone of the A500 keyboard
 membrane, generated from the cleaned artwork in `docs/a500-keyboard-membrane/`.
 It is a reference reconstruction, not a fabrication-approved design.
 
+The generated 1:1 PDF has been printed and checked by placing an original A500
+membrane over it. All key positions, mounting holes, vias and edge-connector
+contacts align with their locations in the KiCad project.
+
 ## Repository layout
 
 ```text
@@ -50,8 +54,9 @@ scripts/
 
 ## Production warning
 
-No Gerber files have been released. The current geometry is a measured draft
-and must be physically verified before PCB production.
+No Gerber files have been released. Physical placement has been verified
+against an original A500 membrane, but electrical and fabrication validation
+is still required before PCB production.
 
 ## Project
 

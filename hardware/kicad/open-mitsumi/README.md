@@ -55,6 +55,21 @@ Because it is vector, the printed geometry *is* the board geometry rather than
 a resampled image; it stays crisp at any zoom and the file is smaller than the
 PNG. Spot checks land within 0.0001 mm of the nominal board coordinates.
 
+## Physical overlay verification
+
+The 1:1 PDF has been printed and verified against an original A500 membrane by
+placing the membrane directly over the control print. The following generated
+KiCad features align with the original membrane:
+
+* all key positions
+* all mounting holes
+* all vias
+* all edge-connector contacts
+
+This confirms the physical placement represented by the KiCad project. It does
+not by itself approve the board for fabrication; electrical behaviour,
+materials and the manufacturing output still require production validation.
+
 ## How the artwork maps onto the board
 
 `a500-keyboard-membrane-front.png` and `-back.png` are 3125 x 956 px and cover
@@ -179,11 +194,13 @@ among other things:
 
 ## Status and caveats
 
-This is a reference reconstruction derived from images. It is **not** a
-fabrication-approved OpenMitsumi design.
+This is a reference reconstruction derived from images. Its feature placement
+has been physically verified against an original A500 membrane, but it is
+**not** a fabrication-approved OpenMitsumi design.
 
 * Dimensions inherit the accuracy of the source rendering, roughly +/- 0.15 mm.
-  Cross-check against the mechanical master before ordering.
+  The successful membrane overlay validates placement at control-print
+  resolution; cross-check critical manufacturing dimensions before ordering.
 * `open-mitsumi.kicad_sch` is an empty placeholder so the project opens. The
   board carries its own netlist; do not run "Update PCB from Schematic".
 * The footprints are defined inline in the board file, so no library needs to
