@@ -183,6 +183,8 @@ among other things:
   the same pair of terminals - both catch the doubled-up tracks that a forked
   skeleton can produce where a trace meets a pad
 * every connector finger is on its own net and no key shorts its two contacts
+* every key's two connector nets match the matrix in
+  `docs/A500_keyboard_schematic_nocash.txt`
 * minimum copper gap between different nets (currently 0.264 mm)
 * the *geometric* netlist: it re-derives connectivity from the copper shapes
   and requires that it matches the declared nets exactly - no island bridges
