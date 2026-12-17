@@ -204,6 +204,9 @@ has been physically verified against an original A500 membrane, but it is
   The successful membrane overlay validates placement at control-print
   resolution; cross-check critical manufacturing dimensions before ordering.
 * `open-mitsumi.kicad_sch` is an empty placeholder so the project opens. The
-  board carries its own netlist; do not run "Update PCB from Schematic".
+  board carries its own netlist (nets `CON01`-`CON31`, one per tail finger);
+  do not run "Update PCB from Schematic". The electrical design of the
+  replacement board, with logical net names, lives in
+  [`../openmitsumi-reva/`](../openmitsumi-reva/README.md).
 * The footprints are defined inline in the board file, so no library needs to
   be installed.

@@ -2,6 +2,13 @@
 
 The mechanical master is still being refined.
 
+## `openmitsumi-reva/`
+
+The Rev.A electrical schematic of the replacement board: one key matrix for
+the A500, A1200, A2000, A3000 and A4000, with the parts fitted per model
+selected by a `Variant` field. It is generated and verified by scripts - see
+[`openmitsumi-reva/README.md`](openmitsumi-reva/README.md).
+
 ## `open-mitsumi/`
 
 A two layer KiCad board that clones the cleaned Amiga 500 keyboard membrane

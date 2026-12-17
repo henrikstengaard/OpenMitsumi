@@ -7,7 +7,10 @@ The OpenMitsumi project goal is to create a completely open-source replacement c
 ## Goals
 
 - Preserve the original Mitsumi keyboard mechanism and keycaps
-- Support Amiga A500, A2000, A3000 and A4000 keyboard interfaces
+- Support Amiga A500, A1200, A2000, A3000 and A4000 keyboards with one PCB:
+  - A1200: key matrix and tail connector only, scanned by the A1200 motherboard
+  - A500, A2000, A3000, A4000: an on-board ESP32-S3 replaces the original
+    6570 keyboard controller and its reset logic
 - Provide USB HID through USB-C
 - Use an ESP32-S3 with configurable key mapping, diagnostics and firmware update
 - Store profiles, remapping, macros and settings in non-volatile memory
@@ -20,6 +23,18 @@ The current deliverable is the
 
 Rev.0.1 includes 31 measured holes, three connector reference points, ten
 measured key centres and a printable 1:1 verification PDF.
+
+## Rev.A schematic
+
+[`hardware/kicad/openmitsumi-reva/`](hardware/kicad/openmitsumi-reva/README.md)
+holds the generated and verified Rev.A electrical schematic: the shared key
+matrix, the A1200 tail, the ESP32-S3 controller with USB-C, the open-drain
+KCLK/KDAT interface, and the A500 and big-box cables. A `Variant` field on
+every part selects the build for each model.
+
+The A1200 membrane matrix turned out to be the A500 matrix, and the A1200
+tail is the A500 tail order shifted by three pins
+(see [`docs/A1200_keyboard_matrix.txt`](docs/A1200_keyboard_matrix.txt)).
 
 ## Mechanical Master
 
@@ -46,6 +61,7 @@ docs/
 hardware/
   kicad/
     open-mitsumi/
+    openmitsumi-reva/
   gerber/
 firmware/
   esp-idf/

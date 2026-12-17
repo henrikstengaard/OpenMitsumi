@@ -1,0 +1,102 @@
+                 Amiga 1200 Keyboard Membrane Matrix (OpenMitsumi)
+
+Source:   docs/a1200-keyboard-membrane/a1200 membrane pcb top.png / bottom.png
+Derived:  python scripts/extract_a1200_matrix.py   (re-checks everything below)
+Table:    A1200_TAIL_SIGNALS in scripts/amiga_keyboard.py
+
+The A1200 keyboard has no controller of its own: the matrix is wired straight
+to the tail, and the A1200 motherboard scans it. The signal names are those of
+docs/A500_keyboard_schematic_nocash.txt.
+
+
+Summary
+-------
+
+* Same matrix as the A500. Every one of the 97 A1200 contacts lands within
+  0.55 mm of an A500 key after a pure translation of the artwork (no scaling),
+  and every key closes the same row/column (or modifier/GND) pair as on the
+  A500.
+* The A1200 lacks two A500 contacts: RETURN_A and LSHIFT_A, the second
+  contacts under the Return and left Shift keycaps. A board that carries them
+  stays A1200 compatible, because each one sits in parallel with its key's
+  main contact.
+* The tail pins 4-34 carry the A500 31-pin tail sequence, in the same order,
+  shifted by three. Pins 1-3 are smaller pads with no copper connection.
+* No diodes: like the A500, the A1200 matrix is a plain contact matrix.
+
+
+Tail connector
+--------------
+
+2 x 17 pads on a 2.54 mm grid. Odd pins form the row at the tail edge and
+even pins the inner row; pin 1 is at the left end in the top (key side) view.
+This numbering is OpenMitsumi's own. Confirm it against the A1200 motherboard
+connector before routing a cable or socket to it.
+
+     1   3   5   7   9   11  13  15  17  19  21  23  25  27  29  31  33
+   .--------------------------------------------------------------------.
+   |n/c n/c X5  X7  RSH RAL RAM LSH LAM Y13 Y11 Y9  Y7  Y5  Y3  Y1  GND | tail edge
+   |  n/c X4  X6  X3  X2  VCC CTL LAL Y14 Y12 Y10 Y8  Y6  Y4  Y2  Y0  LED| inner row
+   '--------------------------------------------------------------------'
+       2   4   6   8   10  12  14  16  18  20  22  24  26  28  30  32  34
+
+   A1200 pin = A500 tail pin + 3
+
+   pin  signal    pin  signal    pin  signal    pin  signal
+     1  n/c        10  X2         19  Y13        28  Y4
+     2  n/c        11  RAL        20  Y12        29  Y3
+     3  n/c        12  VCC  *     21  Y11        30  Y2
+     4  X4         13  RAM        22  Y10        31  Y1
+     5  X5         14  CTL        23  Y9         32  Y0
+     6  X6         15  LSH        24  Y8         33  GND (modifier common)
+     7  X7         16  LAL        25  Y7         34  LED  *
+     8  X3         17  LAM        26  Y6
+     9  RSH        18  Y14        27  Y5
+
+   * Pins 12 and 34 are the caps lock LED pair. The artwork shows which two
+     pins they are, but not which is anode and which is cathode. The table
+     follows the A500 tail order (VCC = anode, LED = cathode); confirm with a
+     meter on a real membrane.
+
+
+Matrix
+------
+
+Identical to the A500 (see docs/A500_keyboard_schematic_nocash.txt):
+
+   15 rows     Y0 .. Y14        (A500 Y15 carries no keys and is not on the tail)
+    6 columns  X2 .. X7
+    7 modifier lines RSH RAL RAM CTL LSH LAL LAM, each closing to GND
+    1 LED      VCC (anode) - LED (cathode)
+
+   89 matrix keys + 7 modifiers + 1 LED = 97 contacts
+
+
+Artwork defects
+---------------
+
+* Y8 is drawn as two copper islands. Only KP8 reaches tail pin 24; the other
+  five Y8 keys (6, F5, H, N, Y) sit on an island that the rendering never
+  connects to the tail. Their partner columns complete the Y8 row exactly,
+  so this is a break in the drawing, not a separate signal.
+
+
+Amiga 2000 keyboard PCB (docs/a2000-pcb-scans)
+----------------------------------------------
+
+Observed on "PCB A-2000(E) 56 A799 B, MTM-2HB, KKQ-E96YC" (Mitsumi):
+
+* Controller: CSG 315107-01 / 6571 R6PD (c) CBM 1985,1991, a 6570-family
+  mask-ROM keyboard MCU, plus a ceramic resonator (Y1, C8, C9).
+* Glue: HD74HC123AP (reset / watchdog monostables) and HD74HC00P, Q1,
+  as on the A500 controller board.
+* About 90 axial diodes, D1-D90, spread over the key field: unlike the A500 and
+  A1200, the A2000 matrix has diodes. D90 sits in the controller area.
+* Cable: a 4-way white wire-to-board header, pins marked 1-4, at the top left,
+  with ferrite beads FB1-FB6 on the lines. A2000 keyboard cables carry KCLK,
+  KDAT, +5V and GND (no separate reset line: the big-box machines reset when
+  the keyboard holds KCLK low). The header's pin order is still to be measured.
+* About 52 wire jumpers, J1-J52: the board is single-sided.
+
+OpenMitsumi does not need the diodes. Its controller scans the same
+diode-less matrix that the A500 and A1200 use.

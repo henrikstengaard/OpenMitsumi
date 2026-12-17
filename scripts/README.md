@@ -97,3 +97,36 @@ Brug:
     python scripts/verify_open_mitsumi_pcb.py --preview
 
 Se `hardware/kicad/open-mitsumi/README.md` for detaljer.
+
+## A1200-matrix og Rev.A-skematik
+
+`kicad_sexpr.py`
+: Lille S-expression-læser, som verifikationsscripts deler.
+
+`amiga_keyboard.py`
+: Matrixdata: A500-tastmatrixen, A500-halens 31 ben og A1200-halens 2 x 17 ben.
+
+`extract_a1200_matrix.py`
+: Udleder A1200-membranens matrix fra `docs/a1200-keyboard-membrane/`,
+  navngiver tasterne ved at lægge dem oven på A500-boardet og kontrollerer
+  halens benfordeling mod `A1200_TAIL_SIGNALS`. Resultatet er beskrevet i
+  `docs/A1200_keyboard_matrix.txt`.
+
+`generate_open_mitsumi_sch.py`
+: Skriver Rev.A-skematikken i `hardware/kicad/openmitsumi-reva/`: matrix,
+  A1200-hale, ESP32-S3 med USB-C, KCLK/KDAT-interface og kabler. Hver komponent
+  har et `Variant`-felt (`ALL`, `A1200`, `CTRL`, `A500`, `BIGBOX`), der vælger
+  den model, den monteres i.
+
+`verify_open_mitsumi_sch.py`
+: Læser skematikken ind igen, genopbygger netlisten ud fra benpositioner og
+  labels og kontrollerer matrix, A1200-isolation, GPIO-fordeling, 5 V-grænser,
+  kabler og hver models monterede net.
+
+Brug:
+
+    python scripts/extract_a1200_matrix.py
+    python scripts/generate_open_mitsumi_sch.py
+    python scripts/verify_open_mitsumi_sch.py
+
+Se `hardware/kicad/openmitsumi-reva/README.md` for detaljer.

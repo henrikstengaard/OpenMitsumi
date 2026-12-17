@@ -1,0 +1,46 @@
+{
+  "meta": {
+    "filename": "openmitsumi-reva.kicad_pro",
+    "version": 1
+  },
+  "schematic": {
+    "legacy_lib_dir": "",
+    "legacy_lib_list": []
+  },
+  "sheets": [
+    [
+      "dbb9c8dc-a6a1-5bbe-8c72-c4c81eeb5b3e",
+      "Root"
+    ],
+    [
+      "4ddc915c-1cda-535d-b4fc-d87b0d0f9dd8",
+      "matrix"
+    ],
+    [
+      "e943ed69-ca4b-5af0-9173-99d111cd8fa5",
+      "tail_a1200"
+    ],
+    [
+      "a8f25987-3aab-58e0-8c94-06a533f7473a",
+      "matrix_if"
+    ],
+    [
+      "04f1ac44-32bf-5534-a42c-c5ddd5cb9177",
+      "mcu"
+    ],
+    [
+      "7e629fd6-470f-5c34-8121-1cdc36773e95",
+      "amiga_if"
+    ],
+    [
+      "382c9cf0-5f7b-5e1b-8fa3-67005f00ea27",
+      "connectors"
+    ]
+  ],
+  "text_variables": {},
+  "libraries": {
+    "pinned_footprint_libs": [],
+    "pinned_symbol_libs": []
+  },
+  "boards": []
+}
